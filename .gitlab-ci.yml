@@ -1,0 +1,29 @@
+stages:
+  - test
+  - report
+
+playwright_tests:
+  stage: test
+  image: "mcr.microsoft.com/playwright:v1.45.0-jammy"
+  script:
+    - npm install
+    - npx playwright install --with-deps
+    - mkdir reports\json
+    - npm run test
+  artifacts:
+    paths:
+      - reports/json
+    expire_in: 1 day
+
+generate_report:
+  stage: report
+  tags: "mcr.microsoft.com/playwright:v1.45.0-jammy"
+  script:
+    - npm install
+    - npm run report
+  dependencies:
+    - playwright_tests
+  artifacts:
+    paths:
+      - reports/html
+    expire_in: 1 week
