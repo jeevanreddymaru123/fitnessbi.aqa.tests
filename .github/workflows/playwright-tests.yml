@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  STORAGE_ACCOUNT: jeevanstorageaccount
+  RESOURCE_GROUP: rrd
+  CONTAINER_NAME: test-reports
+
 jobs:
   test:
     name: Run Playwright Tests
@@ -42,7 +47,7 @@ jobs:
         if: always()
         run: npx ts-node reportGenerator/report-generator.ts
 
-      - name: Upload test reports
+      - name: Upload test reports as artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -50,7 +55,7 @@ jobs:
           path: reports/
           retention-days: 30
 
-      - name: Upload screenshots
+      - name: Upload failure screenshots
         if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -64,13 +69,48 @@ jobs:
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
+      - name: Create blob container if not exists
+        if: always()
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az storage container create \
+              --name ${{ env.CONTAINER_NAME }} \
+              --account-name ${{ env.STORAGE_ACCOUNT }} \
+              --public-access blob \
+              --auth-mode login || true
+
       - name: Upload report to Azure Blob Storage
         if: always()
         uses: azure/cli@v2
         with:
           inlineScript: |
+            TIMESTAMP=$(date +%Y-%m-%d_%H-%M-%S)
+
             az storage blob upload-batch \
-              --account-name jeevanstorageaccount \
-              --destination '$web' \
+              --account-name ${{ env.STORAGE_ACCOUNT }} \
+              --destination ${{ env.CONTAINER_NAME }} \
+              --destination-path "run-${TIMESTAMP}" \
               --source reports/ \
+              --auth-mode login \
               --overwrite true
+
+            az storage blob upload-batch \
+              --account-name ${{ env.STORAGE_ACCOUNT }} \
+              --destination ${{ env.CONTAINER_NAME }} \
+              --destination-path "latest" \
+              --source reports/ \
+              --auth-mode login \
+              --overwrite true
+
+            echo "========================================="
+            echo "REPORT URLs:"
+            echo "Latest: https://${{ env.STORAGE_ACCOUNT }}.blob.core.windows.net/${{ env.CONTAINER_NAME }}/latest/cucumber-report.html"
+            echo "This run: https://${{ env.STORAGE_ACCOUNT }}.blob.core.windows.net/${{ env.CONTAINER_NAME }}/run-${TIMESTAMP}/cucumber-report.html"
+            echo "========================================="
+
+      - name: Azure logout
+        if: always()
+        uses: azure/cli@v2
+        with:
+          inlineScript: az logout
