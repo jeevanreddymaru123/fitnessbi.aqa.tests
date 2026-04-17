@@ -1,0 +1,76 @@
+name: Playwright Cucumber Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Run Playwright Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps firefox
+
+      - name: Create directories
+        run: mkdir -p reports screenshots
+
+      - name: Run Cucumber tests
+        run: npx cucumber-js features/Login.feature
+        env:
+          CI: 'true'
+          BASE_URL: ${{ secrets.BASE_URL }}
+
+      - name: Generate HTML report
+        if: always()
+        run: npx ts-node reportGenerator/report-generator.ts
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cucumber-reports
+          path: reports/
+          retention-days: 30
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots
+          path: screenshots/
+          retention-days: 30
+
+      - name: Login to Azure
+        if: always()
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Upload report to Azure Blob Storage
+        if: always()
+        uses: azure/cli@v2
+        with:
+          inlineScript: |
+            az storage blob upload-batch \
+              --account-name jeevanstorageaccount \
+              --destination '$web' \
+              --source reports/ \
+              --overwrite true
